@@ -31,6 +31,22 @@ export const TeamTab: React.FC<TeamTabProps> = ({ showToast, requestDeleteConfir
     displayOrder: 0,
   });
   const [editingTeamMember, setEditingTeamMember] = useState<TeamMember | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const buildUniqueTeamId = (name: string) => {
+    const base =
+      name
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '') || 'member';
+    const existing = new Set(teamMembers.map((m) => m.id));
+    if (!existing.has(base)) return base;
+    let suffix = 2;
+    while (existing.has(`${base}-${suffix}`)) suffix += 1;
+    return `${base}-${suffix}`;
+  };
 
   return (
     <div className="space-y-6">
@@ -45,6 +61,7 @@ export const TeamTab: React.FC<TeamTabProps> = ({ showToast, requestDeleteConfir
         </div>
         <button
           onClick={() => {
+            setFormError(null);
             setNewTeamForm({
               id: '',
               name: '',
@@ -172,7 +189,10 @@ export const TeamTab: React.FC<TeamTabProps> = ({ showToast, requestDeleteConfir
 
                 <div className="flex gap-2">
                   <button
-                    onClick={() => setEditingTeamMember({ ...member })}
+                    onClick={() => {
+                      setFormError(null);
+                      setEditingTeamMember({ ...member });
+                    }}
                     className="flex-1 py-1.5 text-center text-xs text-neutral-700 hover:bg-neutral-100 border border-neutral-200 rounded-xs uppercase tracking-wider cursor-pointer"
                   >
                     Edit
@@ -228,7 +248,6 @@ export const TeamTab: React.FC<TeamTabProps> = ({ showToast, requestDeleteConfir
                       setNewTeamForm({
                         ...newTeamForm,
                         name: e.target.value,
-                        id: e.target.value.toLowerCase().replace(/\s+/g, '-'),
                       })
                     }
                     className="w-full text-xs px-3 py-2 border border-neutral-300 rounded-xs focus:border-neutral-900 outline-none"
@@ -254,10 +273,14 @@ export const TeamTab: React.FC<TeamTabProps> = ({ showToast, requestDeleteConfir
                   </label>
                   <input
                     type="number"
-                    value={newTeamForm.displayOrder ?? teamMembers.length}
-                    onChange={(e) =>
-                      setNewTeamForm({ ...newTeamForm, displayOrder: parseInt(e.target.value, 10) || 0 })
-                    }
+                    value={newTeamForm.displayOrder ?? ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setNewTeamForm({
+                        ...newTeamForm,
+                        displayOrder: val === '' ? undefined : parseInt(val, 10),
+                      });
+                    }}
                     className="w-full text-xs px-3 py-2 border border-neutral-300 rounded-xs focus:border-neutral-900 outline-none font-mono"
                   />
                 </div>
@@ -282,30 +305,60 @@ export const TeamTab: React.FC<TeamTabProps> = ({ showToast, requestDeleteConfir
                 label="Portrait Photograph (Cloudinary Direct Upload)"
                 folder="avatars"
                 currentUrl={newTeamForm.imageUrl}
-                onUploaded={(url) => setNewTeamForm({ ...newTeamForm, imageUrl: url })}
+                onUploaded={(url) => {
+                  setFormError(null);
+                  setNewTeamForm({ ...newTeamForm, imageUrl: url });
+                }}
               />
+
+              {formError && (
+                <p className="text-xs text-rose-600 bg-rose-50 border border-rose-200 px-3 py-2 rounded-xs">
+                  {formError}
+                </p>
+              )}
             </div>
 
             <div className="flex justify-end gap-3 pt-3 border-t border-neutral-100">
               <button
-                onClick={() => setNewTeamModal(false)}
-                className="px-4 py-2 border border-neutral-300 text-neutral-700 text-xs uppercase tracking-wider rounded-xs hover:bg-neutral-50 cursor-pointer"
+                disabled={saving}
+                onClick={() => {
+                  setFormError(null);
+                  setNewTeamModal(false);
+                }}
+                className="px-4 py-2 border border-neutral-300 text-neutral-700 text-xs uppercase tracking-wider rounded-xs hover:bg-neutral-50 cursor-pointer disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
+                disabled={saving}
                 onClick={async () => {
-                  if (!newTeamForm.name || !newTeamForm.imageUrl) {
-                    alert('Name and photo are required.');
+                  const name = newTeamForm.name.trim();
+                  if (!name || !newTeamForm.imageUrl) {
+                    setFormError('Name and portrait photo are required.');
                     return;
                   }
-                  await addTeamMember(newTeamForm);
-                  setNewTeamModal(false);
-                  showToast('Team member added.');
+                  setFormError(null);
+                  setSaving(true);
+                  try {
+                    await addTeamMember({
+                      ...newTeamForm,
+                      id: buildUniqueTeamId(name),
+                      name,
+                      role: newTeamForm.role.trim(),
+                      bio: newTeamForm.bio.trim(),
+                      displayOrder: newTeamForm.displayOrder ?? teamMembers.length,
+                    });
+                    setNewTeamModal(false);
+                    showToast('Team member added.');
+                  } catch (err: any) {
+                    setFormError(err?.message || 'Failed to save team member.');
+                  } finally {
+                    setSaving(false);
+                  }
                 }}
-                className="px-5 py-2 bg-neutral-900 hover:bg-neutral-800 text-white text-xs uppercase tracking-wider rounded-xs cursor-pointer font-medium"
+                className="px-5 py-2 bg-neutral-900 hover:bg-neutral-800 text-white text-xs uppercase tracking-wider rounded-xs cursor-pointer font-medium disabled:opacity-50"
               >
-                Save Member
+                {saving ? 'Saving...' : 'Save Member'}
               </button>
             </div>
           </div>
@@ -362,10 +415,14 @@ export const TeamTab: React.FC<TeamTabProps> = ({ showToast, requestDeleteConfir
                   </label>
                   <input
                     type="number"
-                    value={editingTeamMember.displayOrder ?? 0}
-                    onChange={(e) =>
-                      setEditingTeamMember({ ...editingTeamMember, displayOrder: parseInt(e.target.value, 10) || 0 })
-                    }
+                    value={editingTeamMember.displayOrder ?? ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setEditingTeamMember({
+                        ...editingTeamMember,
+                        displayOrder: val === '' ? undefined : parseInt(val, 10),
+                      });
+                    }}
                     className="w-full text-xs px-3 py-2 border border-neutral-300 rounded-xs focus:border-neutral-900 outline-none font-mono"
                   />
                 </div>
@@ -389,26 +446,59 @@ export const TeamTab: React.FC<TeamTabProps> = ({ showToast, requestDeleteConfir
                 label="Portrait Photograph (Cloudinary Direct Upload)"
                 folder="avatars"
                 currentUrl={editingTeamMember.imageUrl}
-                onUploaded={(url) => setEditingTeamMember({ ...editingTeamMember, imageUrl: url })}
+                onUploaded={(url) => {
+                  setFormError(null);
+                  setEditingTeamMember({ ...editingTeamMember, imageUrl: url });
+                }}
               />
+
+              {formError && (
+                <p className="text-xs text-rose-600 bg-rose-50 border border-rose-200 px-3 py-2 rounded-xs">
+                  {formError}
+                </p>
+              )}
             </div>
 
             <div className="flex justify-end gap-3 pt-3 border-t border-neutral-100">
               <button
-                onClick={() => setEditingTeamMember(null)}
-                className="px-4 py-2 border border-neutral-300 text-neutral-700 text-xs uppercase tracking-wider rounded-xs hover:bg-neutral-50 cursor-pointer"
+                disabled={saving}
+                onClick={() => {
+                  setFormError(null);
+                  setEditingTeamMember(null);
+                }}
+                className="px-4 py-2 border border-neutral-300 text-neutral-700 text-xs uppercase tracking-wider rounded-xs hover:bg-neutral-50 cursor-pointer disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
+                disabled={saving}
                 onClick={async () => {
-                  await updateTeamMember(editingTeamMember);
-                  setEditingTeamMember(null);
-                  showToast('Team member updated.');
+                  const name = editingTeamMember.name.trim();
+                  if (!name || !editingTeamMember.imageUrl) {
+                    setFormError('Name and portrait photo are required.');
+                    return;
+                  }
+                  setFormError(null);
+                  setSaving(true);
+                  try {
+                    await updateTeamMember({
+                      ...editingTeamMember,
+                      name,
+                      role: editingTeamMember.role.trim(),
+                      bio: editingTeamMember.bio.trim(),
+                      displayOrder: editingTeamMember.displayOrder ?? 0,
+                    });
+                    setEditingTeamMember(null);
+                    showToast('Team member updated.');
+                  } catch (err: any) {
+                    setFormError(err?.message || 'Failed to update team member.');
+                  } finally {
+                    setSaving(false);
+                  }
                 }}
-                className="px-5 py-2 bg-neutral-900 hover:bg-neutral-800 text-white text-xs uppercase tracking-wider rounded-xs cursor-pointer font-medium"
+                className="px-5 py-2 bg-neutral-900 hover:bg-neutral-800 text-white text-xs uppercase tracking-wider rounded-xs cursor-pointer font-medium disabled:opacity-50"
               >
-                Save Changes
+                {saving ? 'Saving...' : 'Save Changes'}
               </button>
             </div>
           </div>

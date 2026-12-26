@@ -794,17 +794,23 @@ const toDbPreWeddingStory = (item: Partial<PreWeddingStory>) => {
 
   // Team Members CRUD
   const addTeamMember = async (member: TeamMember) => {
+    const { error } = await safeSupabaseWrite('team_members', 'insert', toDbTeamMember(member));
+    if (error) {
+      throw new Error(error.message || 'Failed to add team member.');
+    }
     const updated = [...teamMembers, member];
     setTeamMembers(updated);
     setLocal('team_members', updated);
-    await safeSupabaseWrite('team_members', 'insert', toDbTeamMember(member));
   };
 
   const updateTeamMember = async (member: TeamMember) => {
+    const { error } = await safeSupabaseWrite('team_members', 'update', toDbTeamMember(member), 'id', member.id);
+    if (error) {
+      throw new Error(error.message || 'Failed to update team member.');
+    }
     const updated = teamMembers.map((m) => (m.id === member.id ? member : m));
     setTeamMembers(updated);
     setLocal('team_members', updated);
-    await safeSupabaseWrite('team_members', 'update', toDbTeamMember(member), 'id', member.id);
   };
 
   const updateTeamMembersOrder = async (members: TeamMember[]) => {
